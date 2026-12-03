@@ -1,0 +1,617 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email_verified == true &&
+             'email' in request.auth.token &&
+             request.auth.token.email == 'hicham.bennouna@usmba.ac.ma';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+             (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function getUserData(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data;
+    }
+
+    function userExists(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid));
+    }
+
+    function isActiveUser() {
+      return isSignedIn() &&
+             userExists(request.auth.uid) &&
+             getUserData(request.auth.uid).status == 'ACTIVE';
+    }
+
+    function isDispatcher() {
+      return isSignedIn() &&
+             userExists(request.auth.uid) &&
+             getUserData(request.auth.uid).status == 'ACTIVE' &&
+             (getUserData(request.auth.uid).role == 'DISPATCHER' ||
+              getUserData(request.auth.uid).role == 'ADMIN' ||
+              getUserData(request.auth.uid).role == 'SUPER_ADMIN');
+    }
+
+    function isStringList(val, maxLen) {
+      return val is list && val.size() <= maxLen && (val.size() == 0 || val[0] is string);
+    }
+
+    // --- VALIDATION HELPERS ---
+
+    function isValidUser(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 60 &&
+             data.lastName is string && data.lastName.size() >= 1 && data.lastName.size() <= 60 &&
+             data.email is string && data.email.size() <= 150 &&
+             data.phoneNumber is string && data.phoneNumber.size() >= 6 && data.phoneNumber.size() <= 30 &&
+             data.phoneVerified is bool &&
+             data.role in ['SUPER_ADMIN', 'ADMIN', 'DISPATCHER', 'PERSONNEL'] &&
+             data.status in ['PENDING_APPROVAL', 'ACTIVE', 'SUSPENDED', 'BLOCKED'] &&
+             data.termsVersion is string && data.termsVersion.size() >= 1 && data.termsVersion.size() <= 30 &&
+             data.termsAcceptedAt is timestamp && data.termsAcceptedAt <= request.time &&
+             isStringList(data.membershipUnitIds, 50) &&
+             isStringList(data.subscriptionUnitIds, 50) &&
+             isStringList(data.mandatoryUnitIds, 50) &&
+             data.currentDutyUnitId is string && data.currentDutyUnitId.size() <= 128 &&
+             data.availabilityStatus in ['AVAILABLE', 'ON_DUTY', 'BUSY', 'OFF_DUTY'] &&
+             data.canMultiUnit is bool &&
+             data.canTargetUsers is bool &&
+             data.canModifyAlerts is bool &&
+             data.canCancelAlerts is bool &&
+             isStringList(data.directoryViewerUids, 50) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.email is string && data.email.size() <= 150 &&
+             data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidUnit(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.code is string && data.code.size() >= 1 && data.code.size() <= 24 &&
+             data.group in ['FIRE_RESPONSE', 'AMBULANCE_RESPONSE', 'CUSTOM'] &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+             data.active is bool &&
+             data.archived is bool &&
+             data.colorHex is string && data.colorHex.size() >= 4 && data.colorHex.size() <= 16 &&
+             data.soundId is string && data.soundId.size() >= 1 && data.soundId.size() <= 128 &&
+             data.mandatory is bool &&
+             isStringList(data.authorizedUids, 500) &&
+             data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSoundProfile(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.description is string && data.description.size() <= 240 &&
+             data.toneType in ['SIREN_FIRE', 'PULSE_AMBULANCE', 'CHIME_COMMAND', 'URGENT_BELL', 'TEST_TONE', 'CUSTOM_PATTERN'] &&
+             data.active is bool &&
+             data.vibrationPattern is string && data.vibrationPattern.size() <= 80 &&
+             data.repeatCount is int && data.repeatCount >= 1 && data.repeatCount <= 20 &&
+             isStringList(data.authorizedUids, 500) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDutyAssignment(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120 &&
+             data.unitId is string && data.unitId.size() >= 1 && data.unitId.size() <= 128 &&
+             data.unitName is string && data.unitName.size() >= 1 && data.unitName.size() <= 80 &&
+             data.shiftDate is string && data.shiftDate.size() >= 8 && data.shiftDate.size() <= 20 &&
+             data.shiftWindow in ['DAY_08_20', 'NIGHT_20_08', 'FULL_24H'] &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED', 'ACTIVE'] &&
+             data.assignedByUid is string && data.assignedByUid.size() >= 1 && data.assignedByUid.size() <= 128 &&
+             isStringList(data.viewerUids, 50) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDeviceHealth(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userName is string && data.userName.size() <= 120 &&
+             data.platform is string && data.platform.size() >= 1 && data.platform.size() <= 30 &&
+             data.deviceModel is string && data.deviceModel.size() <= 100 &&
+             data.appVersion is string && data.appVersion.size() <= 40 &&
+             data.registrationStatus in ['REGISTERED', 'TOKEN_EXPIRED', 'UNVERIFIED'] &&
+             data.notificationStatus in ['GRANTED', 'DENIED', 'UNKNOWN'] &&
+             data.tokenStatus in ['ACTIVE', 'REFRESH_NEEDED', 'UNAVAILABLE'] &&
+             (!('lastError' in data) || data.lastError == null || (data.lastError is string && data.lastError.size() <= 300)) &&
+             data.lastActivityAt is timestamp && data.lastActivityAt <= request.time &&
+             isStringList(data.viewerUids, 50) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAlert(data) {
+      return data.messageType in ['ALERTE', 'MODIFICATION', 'ANNULATION', 'INFORMATION', 'FIN_INTERVENTION'] &&
+             data.testMode is bool &&
+             data.primaryUnitId is string && data.primaryUnitId.size() >= 1 && data.primaryUnitId.size() <= 128 &&
+             data.primaryUnitName is string && data.primaryUnitName.size() >= 1 && data.primaryUnitName.size() <= 80 &&
+             data.primaryUnitColorHex is string && data.primaryUnitColorHex.size() >= 4 && data.primaryUnitColorHex.size() <= 16 &&
+             data.soundId is string && data.soundId.size() >= 1 && data.soundId.size() <= 128 &&
+             isStringList(data.targetUnitIds, 30) &&
+             isStringList(data.targetedUserIds, 300) &&
+             isStringList(data.authorizedUids, 350) &&
+             data.locationAddress is string && data.locationAddress.size() >= 1 && data.locationAddress.size() <= 300 &&
+             data.locationLandmarks is string && data.locationLandmarks.size() <= 240 &&
+             data.accessInstructions is string && data.accessInstructions.size() <= 400 &&
+             (!('latitude' in data) || data.latitude == null || data.latitude is number) &&
+             (!('longitude' in data) || data.longitude == null || data.longitude is number) &&
+             data.mapLink is string && data.mapLink.size() <= 300 &&
+             data.additionalInstructions is string && data.additionalInstructions.size() <= 800 &&
+             data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+             data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120 &&
+             data.lastModifiedByUid is string && data.lastModifiedByUid.size() >= 1 && data.lastModifiedByUid.size() <= 128 &&
+             data.lastModifiedByName is string && data.lastModifiedByName.size() >= 1 && data.lastModifiedByName.size() <= 120 &&
+             data.version is int && data.version >= 1 && data.version <= 10000 &&
+             data.audioStatus in ['NONE', 'UPLOADING', 'ATTACHED', 'FAILED'] &&
+             data.audioDurationMs is int && data.audioDurationMs >= 0 && data.audioDurationMs <= 600000 &&
+             (!('audioTranscript' in data) || data.audioTranscript == null || (data.audioTranscript is string && data.audioTranscript.size() <= 2000)) &&
+             data.transcriptAutoGenerated is bool &&
+             data.status in ['ACTIVE', 'MODIFIED', 'CANCELLED', 'COMPLETED'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidRecipient(data) {
+      return data.alertId is string && data.alertId.size() >= 1 && data.alertId.size() <= 128 &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120 &&
+             data.unitName is string && data.unitName.size() <= 80 &&
+             data.targeted is bool &&
+             data.sent is bool &&
+             data.deliveryStatus in ['PENDING', 'DELIVERED', 'UNCONFIRMED', 'FAILED'] &&
+             data.acknowledged is bool &&
+             (!('acknowledgedAt' in data) || data.acknowledgedAt == null || (data.acknowledgedAt is timestamp && data.acknowledgedAt <= request.time)) &&
+             data.soundStopped is bool &&
+             (!('soundStoppedAt' in data) || data.soundStoppedAt == null || (data.soundStoppedAt is timestamp && data.soundStoppedAt <= request.time)) &&
+             (!('responseDelaySeconds' in data) || data.responseDelaySeconds == null || (data.responseDelaySeconds is int && data.responseDelaySeconds >= 0 && data.responseDelaySeconds <= 864000)) &&
+             isStringList(data.viewerUids, 50) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAlertEvent(data) {
+      return data.alertId is string && data.alertId.size() >= 1 && data.alertId.size() <= 128 &&
+             data.eventType in ['ALERTE', 'MODIFICATION', 'ANNULATION', 'INFORMATION', 'FIN_INTERVENTION', 'AUDIO_ATTACHED', 'AUDIO_FAILED'] &&
+             data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
+             data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120 &&
+             data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500 &&
+             isStringList(data.authorizedUids, 350) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidAudioAttachment(data) {
+      return data.alertId is string && data.alertId.size() >= 1 && data.alertId.size() <= 128 &&
+             data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+             data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 40 &&
+             data.durationMs is int && data.durationMs >= 0 && data.durationMs <= 600000 &&
+             data.byteSize is int && data.byteSize >= 0 && data.byteSize <= 750000 &&
+             data.audioBase64 is string && data.audioBase64.size() <= 900000 &&
+             data.uploadStatus in ['ATTACHED', 'FAILED'] &&
+             data.retentionDays is int && data.retentionDays >= 1 && data.retentionDays <= 365 &&
+             isStringList(data.authorizedUids, 350) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidAuditLog(data) {
+      return data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
+             data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120 &&
+             data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
+             data.targetId is string && data.targetId.size() <= 128 &&
+             data.details is string && data.details.size() <= 500 &&
+             isStringList(data.viewerUids, 50) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidSystemSettings(data) {
+      return data.audioRetentionDays is int && data.audioRetentionDays >= 1 && data.audioRetentionDays <= 365 &&
+             data.duplicateWindowSeconds is int && data.duplicateWindowSeconds >= 10 && data.duplicateWindowSeconds <= 3600 &&
+             data.termsVersion is string && data.termsVersion.size() >= 1 && data.termsVersion.size() <= 30 &&
+             data.privacyPolicyVersion is string && data.privacyPolicyVersion.size() >= 1 && data.privacyPolicyVersion.size() <= 30 &&
+             data.requireOtpVerification is bool &&
+             isStringList(data.authorizedUids, 500) &&
+             data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // --- COLLECTION RULES ---
+
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isSignedIn() && (isBootstrappedAdmin() || existing().userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidAdminRecord(incoming()) &&
+                       incoming().userId == userId &&
+                       incoming().keys().hasAll(['userId', 'email', 'grantedBy', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'grantedBy', 'createdAt']) &&
+                       ((isBootstrappedAdmin() && request.auth.uid == userId) || isAdmin());
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin() || isDispatcher());
+      allow list: if isSignedIn() && (isBootstrappedAdmin() || existing().userId == request.auth.uid || request.auth.uid in existing().directoryViewerUids);
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'firstName', 'lastName', 'email', 'phoneNumber', 'phoneVerified',
+                         'role', 'status', 'termsVersion', 'termsAcceptedAt', 'membershipUnitIds',
+                         'subscriptionUnitIds', 'mandatoryUnitIds', 'currentDutyUnitId', 'availabilityStatus',
+                         'canMultiUnit', 'canTargetUsers', 'canModifyAlerts', 'canCancelAlerts',
+                         'directoryViewerUids', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'firstName', 'lastName', 'email', 'phoneNumber', 'phoneVerified',
+                         'role', 'status', 'termsVersion', 'termsAcceptedAt', 'membershipUnitIds',
+                         'subscriptionUnitIds', 'mandatoryUnitIds', 'currentDutyUnitId', 'availabilityStatus',
+                         'canMultiUnit', 'canTargetUsers', 'canModifyAlerts', 'canCancelAlerts',
+                         'directoryViewerUids', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUser(incoming()) &&
+                       (
+                         (isBootstrappedAdmin() && incoming().role == 'SUPER_ADMIN' && incoming().status == 'ACTIVE') ||
+                         (
+                           incoming().role == 'PERSONNEL' &&
+                           incoming().status == 'PENDING_APPROVAL' &&
+                           incoming().mandatoryUnitIds.size() == 0 &&
+                           incoming().canMultiUnit == false &&
+                           incoming().canTargetUsers == false &&
+                           incoming().canModifyAlerts == false &&
+                           incoming().canCancelAlerts == false
+                         )
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUser(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         isAdmin() ||
+                         (
+                           request.auth.uid == userId &&
+                           incoming().role == existing().role &&
+                           incoming().status == existing().status &&
+                           incoming().mandatoryUnitIds == existing().mandatoryUnitIds &&
+                           incoming().membershipUnitIds == existing().membershipUnitIds &&
+                           incoming().currentDutyUnitId == existing().currentDutyUnitId &&
+                           incoming().canMultiUnit == existing().canMultiUnit &&
+                           incoming().canTargetUsers == existing().canTargetUsers &&
+                           incoming().canModifyAlerts == existing().canModifyAlerts &&
+                           incoming().canCancelAlerts == existing().canCancelAlerts &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'firstName', 'lastName', 'phoneNumber', 'phoneVerified',
+                             'subscriptionUnitIds', 'availabilityStatus', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /units/{unitId} {
+      allow get: if isSignedIn() && isValidId(unitId) && (isAdmin() || request.auth.uid in existing().authorizedUids);
+      allow list: if isSignedIn() && (isBootstrappedAdmin() || request.auth.uid in existing().authorizedUids);
+      allow create: if isAdmin() &&
+                       isValidId(unitId) &&
+                       isValidUnit(incoming()) &&
+                       incoming().createdByUid == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'name', 'code', 'group', 'sortOrder', 'active', 'archived',
+                         'colorHex', 'soundId', 'mandatory', 'authorizedUids',
+                         'createdByUid', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'name', 'code', 'group', 'sortOrder', 'active', 'archived',
+                         'colorHex', 'soundId', 'mandatory', 'authorizedUids',
+                         'createdByUid', 'createdAt', 'updatedAt'
+                       ]);
+      allow update: if isAdmin() &&
+                       isValidId(unitId) &&
+                       isValidUnit(incoming()) &&
+                       incoming().createdByUid == existing().createdByUid &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(unitId);
+    }
+
+    match /soundProfiles/{soundId} {
+      allow get: if isSignedIn() && isValidId(soundId) && (isAdmin() || request.auth.uid in existing().authorizedUids);
+      allow list: if isSignedIn() && (isBootstrappedAdmin() || request.auth.uid in existing().authorizedUids);
+      allow create: if isAdmin() &&
+                       isValidId(soundId) &&
+                       isValidSoundProfile(incoming()) &&
+                       incoming().keys().hasAll([
+                         'name', 'description', 'toneType', 'active', 'vibrationPattern',
+                         'repeatCount', 'authorizedUids', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'name', 'description', 'toneType', 'active', 'vibrationPattern',
+                         'repeatCount', 'authorizedUids', 'createdAt', 'updatedAt'
+                       ]);
+      allow update: if isAdmin() &&
+                       isValidId(soundId) &&
+                       isValidSoundProfile(incoming()) &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(soundId);
+    }
+
+    match /dutyAssignments/{assignmentId} {
+      allow get: if isSignedIn() && isValidId(assignmentId) && (isAdmin() || isDispatcher() || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (isBootstrappedAdmin() || existing().userId == request.auth.uid || request.auth.uid in existing().viewerUids);
+      allow create: if isSignedIn() &&
+                       isValidId(assignmentId) &&
+                       isValidDutyAssignment(incoming()) &&
+                       incoming().keys().hasAll([
+                         'userId', 'userName', 'unitId', 'unitName', 'shiftDate',
+                         'shiftWindow', 'status', 'assignedByUid', 'viewerUids', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'userName', 'unitId', 'unitName', 'shiftDate',
+                         'shiftWindow', 'status', 'assignedByUid', 'viewerUids', 'createdAt', 'updatedAt'
+                       ]) &&
+                       (
+                         isAdmin() ||
+                         (incoming().userId == request.auth.uid && incoming().assignedByUid == request.auth.uid && incoming().status == 'PENDING' && isActiveUser())
+                       );
+      allow update: if isSignedIn() &&
+                       isValidId(assignmentId) &&
+                       isValidDutyAssignment(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         isAdmin() ||
+                         (existing().userId == request.auth.uid && existing().status == 'PENDING' && incoming().status == 'PENDING' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['unitId', 'unitName', 'shiftDate', 'shiftWindow', 'updatedAt']))
+                       );
+      allow delete: if isAdmin() && isValidId(assignmentId);
+    }
+
+    match /devices/{deviceId} {
+      allow get: if isSignedIn() && isValidId(deviceId) && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (isBootstrappedAdmin() || existing().userId == request.auth.uid || request.auth.uid in existing().viewerUids);
+      allow create: if isSignedIn() &&
+                       isValidId(deviceId) &&
+                       isValidDeviceHealth(incoming()) &&
+                       (incoming().userId == request.auth.uid || isAdmin()) &&
+                       incoming().keys().hasAll([
+                         'userId', 'userName', 'platform', 'deviceModel', 'appVersion',
+                         'registrationStatus', 'notificationStatus', 'tokenStatus',
+                         'lastActivityAt', 'viewerUids', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'userName', 'platform', 'deviceModel', 'appVersion',
+                         'registrationStatus', 'notificationStatus', 'tokenStatus',
+                         'lastError', 'lastActivityAt', 'viewerUids', 'createdAt', 'updatedAt'
+                       ]);
+      allow update: if isSignedIn() &&
+                       isValidId(deviceId) &&
+                       isValidDeviceHealth(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (isAdmin() || existing().userId == request.auth.uid);
+      allow delete: if isSignedIn() && isValidId(deviceId) && (isAdmin() || existing().userId == request.auth.uid);
+    }
+
+    match /alerts/{alertId} {
+      allow get: if isSignedIn() && isValidId(alertId) && (isAdmin() || (isActiveUser() && (isDispatcher() || request.auth.uid in existing().authorizedUids)));
+      allow list: if isSignedIn() && (isBootstrappedAdmin() || existing().createdByUid == request.auth.uid || request.auth.uid in existing().authorizedUids);
+
+      allow create: if isSignedIn() &&
+                       isValidId(alertId) &&
+                       isValidAlert(incoming()) &&
+                       incoming().createdByUid == request.auth.uid &&
+                       incoming().lastModifiedByUid == request.auth.uid &&
+                       incoming().version == 1 &&
+                       incoming().keys().hasAll([
+                         'messageType', 'testMode', 'primaryUnitId', 'primaryUnitName', 'primaryUnitColorHex',
+                         'soundId', 'targetUnitIds', 'targetedUserIds', 'authorizedUids', 'locationAddress',
+                         'locationLandmarks', 'accessInstructions', 'mapLink', 'additionalInstructions',
+                         'createdByUid', 'createdByName', 'lastModifiedByUid', 'lastModifiedByName', 'version',
+                         'audioStatus', 'audioDurationMs', 'transcriptAutoGenerated', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'messageType', 'testMode', 'primaryUnitId', 'primaryUnitName', 'primaryUnitColorHex',
+                         'soundId', 'targetUnitIds', 'targetedUserIds', 'authorizedUids', 'locationAddress',
+                         'locationLandmarks', 'accessInstructions', 'latitude', 'longitude', 'mapLink', 'additionalInstructions',
+                         'createdByUid', 'createdByName', 'lastModifiedByUid', 'lastModifiedByName', 'version',
+                         'audioStatus', 'audioDurationMs', 'audioTranscript', 'transcriptAutoGenerated', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       (isAdmin() || isDispatcher());
+
+      allow update: if isSignedIn() &&
+                       isValidId(alertId) &&
+                       isValidAlert(incoming()) &&
+                       incoming().createdByUid == existing().createdByUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().testMode == existing().testMode &&
+                       (
+                         isAdmin() ||
+                         (
+                           isDispatcher() &&
+                           existing().status != 'COMPLETED' &&
+                           existing().status != 'CANCELLED' &&
+                           (
+                             (
+                               incoming().version == existing().version + 1 &&
+                               incoming().lastModifiedByUid == request.auth.uid &&
+                               incoming().diff(existing()).affectedKeys().hasOnly([
+                                 'messageType', 'status', 'locationAddress', 'locationLandmarks',
+                                 'accessInstructions', 'latitude', 'longitude', 'mapLink',
+                                 'additionalInstructions', 'lastModifiedByUid', 'lastModifiedByName',
+                                 'version', 'updatedAt'
+                               ])
+                             ) ||
+                             (
+                               incoming().version == existing().version &&
+                               incoming().diff(existing()).affectedKeys().hasOnly([
+                                 'audioStatus', 'audioDurationMs', 'audioTranscript',
+                                 'transcriptAutoGenerated', 'updatedAt'
+                               ])
+                             )
+                           )
+                         )
+                       );
+
+      allow delete: if isAdmin() && isValidId(alertId);
+
+      match /recipients/{recipientId} {
+        allow get: if isSignedIn() && isValidId(recipientId) && (isAdmin() || isDispatcher() || request.auth.uid == recipientId);
+        allow list: if isSignedIn() && (isBootstrappedAdmin() || request.auth.uid == recipientId || request.auth.uid in existing().viewerUids);
+        allow create: if isSignedIn() &&
+                         isValidId(recipientId) &&
+                         isValidRecipient(incoming()) &&
+                         incoming().alertId == alertId &&
+                         incoming().userId == recipientId &&
+                         incoming().keys().hasAll([
+                           'alertId', 'userId', 'userName', 'unitName', 'targeted', 'sent',
+                           'deliveryStatus', 'acknowledged', 'soundStopped', 'viewerUids',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'alertId', 'userId', 'userName', 'unitName', 'targeted', 'sent',
+                           'deliveryStatus', 'acknowledged', 'acknowledgedAt', 'soundStopped',
+                           'soundStoppedAt', 'responseDelaySeconds', 'viewerUids', 'createdAt', 'updatedAt'
+                         ]) &&
+                         (isAdmin() || isDispatcher());
+        allow update: if isSignedIn() &&
+                         isValidId(recipientId) &&
+                         isValidRecipient(incoming()) &&
+                         incoming().alertId == existing().alertId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           isAdmin() ||
+                           isDispatcher() ||
+                           (
+                             request.auth.uid == recipientId &&
+                             isActiveUser() &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'deliveryStatus', 'acknowledged', 'acknowledgedAt',
+                               'soundStopped', 'soundStoppedAt', 'responseDelaySeconds', 'updatedAt'
+                             ])
+                           )
+                         );
+        allow delete: if isAdmin() && isValidId(recipientId);
+      }
+
+      match /events/{eventId} {
+        allow get: if isSignedIn() && isValidId(eventId) && (isAdmin() || (isActiveUser() && (isDispatcher() || request.auth.uid in existing().authorizedUids)));
+        allow list: if isSignedIn() && (isBootstrappedAdmin() || request.auth.uid in existing().authorizedUids);
+        allow create: if isSignedIn() &&
+                         isValidId(eventId) &&
+                         isValidAlertEvent(incoming()) &&
+                         incoming().alertId == alertId &&
+                         incoming().actorUid == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'alertId', 'eventType', 'actorUid', 'actorName',
+                           'summary', 'authorizedUids', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'alertId', 'eventType', 'actorUid', 'actorName',
+                           'summary', 'authorizedUids', 'createdAt'
+                         ]) &&
+                         (isAdmin() || isDispatcher());
+        allow update, delete: if false;
+      }
+
+      match /audioAttachments/{attachmentId} {
+        allow get: if isSignedIn() && isValidId(attachmentId) && (isAdmin() || (isActiveUser() && (isDispatcher() || request.auth.uid in existing().authorizedUids)));
+        allow list: if isSignedIn() && (isBootstrappedAdmin() || request.auth.uid in existing().authorizedUids);
+        allow create: if isSignedIn() &&
+                         isValidId(attachmentId) &&
+                         isValidAudioAttachment(incoming()) &&
+                         incoming().alertId == alertId &&
+                         incoming().createdByUid == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'alertId', 'createdByUid', 'mimeType', 'durationMs', 'byteSize',
+                           'audioBase64', 'uploadStatus', 'retentionDays', 'authorizedUids', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'alertId', 'createdByUid', 'mimeType', 'durationMs', 'byteSize',
+                           'audioBase64', 'uploadStatus', 'retentionDays', 'authorizedUids', 'createdAt'
+                         ]) &&
+                         (isAdmin() || isDispatcher());
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(attachmentId);
+      }
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isSignedIn() && (isBootstrappedAdmin() || request.auth.uid in existing().viewerUids);
+      allow create: if isSignedIn() &&
+                       isValidId(logId) &&
+                       isValidAuditLog(incoming()) &&
+                       incoming().actorUid == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'actorUid', 'actorName', 'action', 'targetId',
+                         'details', 'viewerUids', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'actorUid', 'actorName', 'action', 'targetId',
+                         'details', 'viewerUids', 'createdAt'
+                       ]) &&
+                       (isAdmin() || isDispatcher());
+      allow update, delete: if false;
+    }
+
+    match /systemSettings/{settingId} {
+      allow get: if isSignedIn() && isValidId(settingId) && (isAdmin() || request.auth.uid in existing().authorizedUids);
+      allow list: if isSignedIn() && (isBootstrappedAdmin() || request.auth.uid in existing().authorizedUids);
+      allow create, update: if isAdmin() &&
+                               isValidId(settingId) &&
+                               isValidSystemSettings(incoming()) &&
+                               incoming().keys().hasAll([
+                                 'audioRetentionDays', 'duplicateWindowSeconds', 'termsVersion',
+                                 'privacyPolicyVersion', 'requireOtpVerification', 'authorizedUids',
+                                 'updatedByUid', 'updatedAt'
+                               ]) &&
+                               incoming().keys().hasOnly([
+                                 'audioRetentionDays', 'duplicateWindowSeconds', 'termsVersion',
+                                 'privacyPolicyVersion', 'requireOtpVerification', 'authorizedUids',
+                                 'updatedByUid', 'updatedAt'
+                               ]);
+      allow delete: if false;
+    }
+  }
+}

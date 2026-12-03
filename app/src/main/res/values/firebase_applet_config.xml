@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-smartpag-3db61115-3acf-461e-b871-64f8e4ddd32f</string>
+    <string name="recaptcha_site_key" translatable="false">6LcRYT4uAAAAADJzjAFz7zgua3TtupkfONIh6c27</string>
+</resources>

@@ -1,0 +1,6 @@
+{
+  "name": "Smart Pager",
+  "description": "Civil Protection & Emergency Response emergency alert, voice dispatch, acknowledgment tracking, and unit administration app.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

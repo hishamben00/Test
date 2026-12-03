@@ -1,0 +1,313 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Civil Protection employee, dispatcher, or administrator account with role, approval status, terms acceptance, unit memberships, alert subscriptions, and dispatcher capabilities.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching document ID." },
+        "firstName": { "type": "string" },
+        "lastName": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "phoneNumber": { "type": "string" },
+        "phoneVerified": { "type": "boolean" },
+        "role": { "type": "string", "enum": ["SUPER_ADMIN", "ADMIN", "DISPATCHER", "PERSONNEL"] },
+        "status": { "type": "string", "enum": ["PENDING_APPROVAL", "ACTIVE", "SUSPENDED", "BLOCKED"] },
+        "termsVersion": { "type": "string" },
+        "termsAcceptedAt": { "type": "string", "format": "date-time", "description": "Client submits FieldValue.serverTimestamp()." },
+        "membershipUnitIds": { "type": "array", "description": "Administrative unit memberships." },
+        "subscriptionUnitIds": { "type": "array", "description": "Employee alert unit subscriptions." },
+        "mandatoryUnitIds": { "type": "array", "description": "Admin-enforced mandatory unit subscriptions." },
+        "currentDutyUnitId": { "type": "string" },
+        "availabilityStatus": { "type": "string", "enum": ["AVAILABLE", "ON_DUTY", "BUSY", "OFF_DUTY"] },
+        "canMultiUnit": { "type": "boolean" },
+        "canTargetUsers": { "type": "boolean" },
+        "canModifyAlerts": { "type": "boolean" },
+        "canCancelAlerts": { "type": "boolean" },
+        "directoryViewerUids": { "type": "array", "description": "Denormalized admin and dispatcher UIDs authorized to view directory." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Client submits FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Client submits FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId", "firstName", "lastName", "email", "phoneNumber", "phoneVerified",
+        "role", "status", "termsVersion", "termsAcceptedAt", "membershipUnitIds",
+        "subscriptionUnitIds", "mandatoryUnitIds", "currentDutyUnitId", "availabilityStatus",
+        "canMultiUnit", "canTargetUsers", "canModifyAlerts", "canCancelAlerts",
+        "directoryViewerUids", "createdAt", "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator lookup marker for zero-trust security rules.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "grantedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "grantedBy", "createdAt"]
+    },
+    "Unit": {
+      "title": "Unit",
+      "description": "Dynamic intervention category such as CCE, CCF, VPI, or Ambulance response unit.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "code": { "type": "string" },
+        "group": { "type": "string", "enum": ["FIRE_RESPONSE", "AMBULANCE_RESPONSE", "CUSTOM"] },
+        "sortOrder": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "archived": { "type": "boolean" },
+        "colorHex": { "type": "string" },
+        "soundId": { "type": "string" },
+        "mandatory": { "type": "boolean" },
+        "authorizedUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name", "code", "group", "sortOrder", "active", "archived",
+        "colorHex", "soundId", "mandatory", "authorizedUids",
+        "createdByUid", "createdAt", "updatedAt"
+      ]
+    },
+    "SoundProfile": {
+      "title": "SoundProfile",
+      "description": "Configurable notification sound profile mapped to intervention categories.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "toneType": { "type": "string", "enum": ["SIREN_FIRE", "PULSE_AMBULANCE", "CHIME_COMMAND", "URGENT_BELL", "TEST_TONE", "CUSTOM_PATTERN"] },
+        "active": { "type": "boolean" },
+        "vibrationPattern": { "type": "string" },
+        "repeatCount": { "type": "integer" },
+        "authorizedUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "description", "toneType", "active", "vibrationPattern", "repeatCount", "authorizedUids", "createdAt", "updatedAt"]
+    },
+    "DutyAssignment": {
+      "title": "DutyAssignment",
+      "description": "Daily operational shift duty assignment and availability request.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "unitId": { "type": "string" },
+        "unitName": { "type": "string" },
+        "shiftDate": { "type": "string" },
+        "shiftWindow": { "type": "string", "enum": ["DAY_08_20", "NIGHT_20_08", "FULL_24H"] },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED", "ACTIVE"] },
+        "assignedByUid": { "type": "string" },
+        "viewerUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "unitId", "unitName", "shiftDate", "shiftWindow", "status", "assignedByUid", "viewerUids", "createdAt", "updatedAt"]
+    },
+    "DeviceHealth": {
+      "title": "DeviceHealth",
+      "description": "Registered device connectivity, notification permission status, and delivery error telemetry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "platform": { "type": "string" },
+        "deviceModel": { "type": "string" },
+        "appVersion": { "type": "string" },
+        "registrationStatus": { "type": "string", "enum": ["REGISTERED", "TOKEN_EXPIRED", "UNVERIFIED"] },
+        "notificationStatus": { "type": "string", "enum": ["GRANTED", "DENIED", "UNKNOWN"] },
+        "tokenStatus": { "type": "string", "enum": ["ACTIVE", "REFRESH_NEEDED", "UNAVAILABLE"] },
+        "lastError": { "type": "string" },
+        "lastActivityAt": { "type": "string", "format": "date-time" },
+        "viewerUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "platform", "deviceModel", "appVersion", "registrationStatus", "notificationStatus", "tokenStatus", "lastActivityAt", "viewerUids", "createdAt", "updatedAt"]
+    },
+    "Alert": {
+      "title": "Alert",
+      "description": "Emergency or Test Mode dispatch alert with target units, recipient snapshot, location, voice attachment status, and conflict-prevention version.",
+      "type": "object",
+      "properties": {
+        "messageType": { "type": "string", "enum": ["ALERTE", "MODIFICATION", "ANNULATION", "INFORMATION", "FIN_INTERVENTION"] },
+        "testMode": { "type": "boolean" },
+        "primaryUnitId": { "type": "string" },
+        "primaryUnitName": { "type": "string" },
+        "primaryUnitColorHex": { "type": "string" },
+        "soundId": { "type": "string" },
+        "targetUnitIds": { "type": "array" },
+        "targetedUserIds": { "type": "array" },
+        "authorizedUids": { "type": "array" },
+        "locationAddress": { "type": "string" },
+        "locationLandmarks": { "type": "string" },
+        "accessInstructions": { "type": "string" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "mapLink": { "type": "string" },
+        "additionalInstructions": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "createdByName": { "type": "string" },
+        "lastModifiedByUid": { "type": "string" },
+        "lastModifiedByName": { "type": "string" },
+        "version": { "type": "integer" },
+        "audioStatus": { "type": "string", "enum": ["NONE", "UPLOADING", "ATTACHED", "FAILED"] },
+        "audioDurationMs": { "type": "integer" },
+        "audioTranscript": { "type": "string" },
+        "transcriptAutoGenerated": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["ACTIVE", "MODIFIED", "CANCELLED", "COMPLETED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "messageType", "testMode", "primaryUnitId", "primaryUnitName", "primaryUnitColorHex",
+        "soundId", "targetUnitIds", "targetedUserIds", "authorizedUids", "locationAddress",
+        "locationLandmarks", "accessInstructions", "mapLink", "additionalInstructions",
+        "createdByUid", "createdByName", "lastModifiedByUid", "lastModifiedByName", "version",
+        "audioStatus", "audioDurationMs", "transcriptAutoGenerated", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "AlertRecipient": {
+      "title": "AlertRecipient",
+      "description": "Per-recipient independent delivery, sound-stop, and acknowledgment tracking.",
+      "type": "object",
+      "properties": {
+        "alertId": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "unitName": { "type": "string" },
+        "targeted": { "type": "boolean" },
+        "sent": { "type": "boolean" },
+        "deliveryStatus": { "type": "string", "enum": ["PENDING", "DELIVERED", "UNCONFIRMED", "FAILED"] },
+        "acknowledged": { "type": "boolean" },
+        "acknowledgedAt": { "type": "string", "format": "date-time" },
+        "soundStopped": { "type": "boolean" },
+        "soundStoppedAt": { "type": "string", "format": "date-time" },
+        "responseDelaySeconds": { "type": "integer" },
+        "viewerUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["alertId", "userId", "userName", "unitName", "targeted", "sent", "deliveryStatus", "acknowledged", "soundStopped", "viewerUids", "createdAt", "updatedAt"]
+    },
+    "AlertEvent": {
+      "title": "AlertEvent",
+      "description": "Immutable chronological event log for an intervention.",
+      "type": "object",
+      "properties": {
+        "alertId": { "type": "string" },
+        "eventType": { "type": "string", "enum": ["ALERTE", "MODIFICATION", "ANNULATION", "INFORMATION", "FIN_INTERVENTION", "AUDIO_ATTACHED", "AUDIO_FAILED"] },
+        "actorUid": { "type": "string" },
+        "actorName": { "type": "string" },
+        "summary": { "type": "string" },
+        "authorizedUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["alertId", "eventType", "actorUid", "actorName", "summary", "authorizedUids", "createdAt"]
+    },
+    "AudioAttachment": {
+      "title": "AudioAttachment",
+      "description": "Compressed voice dispatch recording attached to an alert.",
+      "type": "object",
+      "properties": {
+        "alertId": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "mimeType": { "type": "string" },
+        "durationMs": { "type": "integer" },
+        "byteSize": { "type": "integer" },
+        "audioBase64": { "type": "string" },
+        "uploadStatus": { "type": "string", "enum": ["ATTACHED", "FAILED"] },
+        "retentionDays": { "type": "integer" },
+        "authorizedUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["alertId", "createdByUid", "mimeType", "durationMs", "byteSize", "audioBase64", "uploadStatus", "retentionDays", "authorizedUids", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only administrative and security audit log.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "actorName": { "type": "string" },
+        "action": { "type": "string" },
+        "targetId": { "type": "string" },
+        "details": { "type": "string" },
+        "viewerUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorName", "action", "targetId", "details", "viewerUids", "createdAt"]
+    },
+    "SystemSettings": {
+      "title": "SystemSettings",
+      "description": "Organization operational settings including audio retention, duplicate warning window, and legal consent versions.",
+      "type": "object",
+      "properties": {
+        "audioRetentionDays": { "type": "integer" },
+        "duplicateWindowSeconds": { "type": "integer" },
+        "termsVersion": { "type": "string" },
+        "privacyPolicyVersion": { "type": "string" },
+        "requireOtpVerification": { "type": "boolean" },
+        "authorizedUids": { "type": "array" },
+        "updatedByUid": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["audioRetentionDays", "duplicateWindowSeconds", "termsVersion", "privacyPolicyVersion", "requireOtpVerification", "authorizedUids", "updatedByUid", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Employee, dispatcher, and administrator profiles with roles, approval status, and subscriptions."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted administrator lookup documents."
+    },
+    "/units/{unitId}": {
+      "schema": { "$ref": "#/entities/Unit" },
+      "description": "Dynamic intervention units and sound mappings."
+    },
+    "/soundProfiles/{soundId}": {
+      "schema": { "$ref": "#/entities/SoundProfile" },
+      "description": "Configurable emergency notification sound profiles."
+    },
+    "/dutyAssignments/{assignmentId}": {
+      "schema": { "$ref": "#/entities/DutyAssignment" },
+      "description": "Daily operational shift assignments and availability requests."
+    },
+    "/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/DeviceHealth" },
+      "description": "Device health, notification permission status, and connectivity telemetry."
+    },
+    "/alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/Alert" },
+      "description": "Emergency and Test Mode dispatch alerts."
+    },
+    "/alerts/{alertId}/recipients/{recipientId}": {
+      "schema": { "$ref": "#/entities/AlertRecipient" },
+      "description": "Independent recipient delivery, sound-stop, and acknowledgment status."
+    },
+    "/alerts/{alertId}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/AlertEvent" },
+      "description": "Immutable chronological event log per intervention."
+    },
+    "/alerts/{alertId}/audioAttachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/AudioAttachment" },
+      "description": "Voice dispatch compressed audio attachments."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only audit logs for administrative and dispatch actions."
+    },
+    "/systemSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/SystemSettings" },
+      "description": "Operational system settings."
+    }
+  }
+}
